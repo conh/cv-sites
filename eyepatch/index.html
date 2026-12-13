@@ -61,6 +61,9 @@ summary{color:var(--mute);cursor:pointer}
 .srow .x{border:none;background:none;color:var(--mute);font-size:22px;cursor:pointer;padding:0 6px}
 .add{border:none;background:none;color:var(--accent);font-size:14px;cursor:pointer;padding:4px 0}
 .foot{text-align:center;margin-top:20px}
+.backup{background:var(--card);border:2px solid var(--line);border-radius:16px;padding:12px;margin-top:20px;text-align:center}
+.backup.stale{border-color:var(--warn)}
+.backup .acts{justify-content:center;margin-top:8px}
 .foot button{background:none;border:none;color:var(--mute);text-decoration:underline;font-size:14px;cursor:pointer}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:14px;font-weight:700;max-width:90vw;text-align:center;z-index:100}
 </style>
@@ -76,6 +79,7 @@ summary{color:var(--mute);cursor:pointer}
 <div class="badges" id="badges"></div>
 <h2>Days</h2>
 <div id="list"></div>
+<div class="backup" id="bk"><div><b>Backup</b></div><div class="meta" id="bkinfo"></div><div class="acts"><button class="btn" id="bksave">Save backup</button><button class="btn" id="bkload">Restore</button></div><input type="file" id="bkfile" accept=".json,application/json" hidden></div>
 <div class="foot"><button id="reset">Reset all ticks and times</button></div>
 </main>
 <script>
@@ -205,9 +209,42 @@ function render(){
   document.getElementById("sub").textContent=n+" of "+PLAN.length+" days done";
   document.getElementById("fill").style.width=(n/PLAN.length*100)+"%";
   document.getElementById("finale").innerHTML=n===PLAN.length?'<div class="finale">All done! '+fmt(totalMs(Date.now()))+' worn across '+PLAN.length+' days.</div>':"";
-  renderBadges();updateLive();
+  renderBadges();updateLive();if(document.getElementById("bkinfo"))bkInfo();
   if(firstLoad){firstLoad=false;try{var t=list.querySelector(".today");if(t)t.scrollIntoView({block:"center"})}catch(e){}}
 }
+var BKEY="eyepatch-lastbackup-v1";
+function bkInfo(){
+  var t=+localStorage.getItem(BKEY)||0,box=document.getElementById("bk"),el=document.getElementById("bkinfo");
+  var days=t?Math.floor((Date.now()-t)/86400000):-1;
+  el.textContent=t?("Last backup: "+(days<1?"today":days===1?"yesterday":days+" days ago")):"No backup saved yet";
+  box.className="backup"+((!t||days>=3)&&countDone()+Object.keys(sess).length>0?" stale":"");
+}
+document.getElementById("bksave").onclick=function(){
+  var now=new Date(),name="eyepatch-backup-"+now.getFullYear()+"-"+pad(now.getMonth()+1)+"-"+pad(now.getDate())+".json";
+  var data=JSON.stringify({app:"eyepatch",v:1,saved:now.getTime(),done:done,sess:sess});
+  function mark(){try{localStorage.setItem(BKEY,String(Date.now()))}catch(e){}bkInfo();toast("Backup saved")}
+  var file=null;try{file=new File([data],name,{type:"application/json"})}catch(e){}
+  if(file&&navigator.canShare&&navigator.canShare({files:[file]})){
+    navigator.share({files:[file],title:"Eye patch backup"}).then(mark,function(e){if(e&&e.name!=="AbortError")toast("Could not share backup")});
+    return;
+  }
+  var a=document.createElement("a");a.href=URL.createObjectURL(new Blob([data],{type:"application/json"}));a.download=name;
+  document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);a.remove()},1000);mark();
+};
+document.getElementById("bkload").onclick=function(){document.getElementById("bkfile").click()};
+document.getElementById("bkfile").onchange=function(){
+  var f=this.files&&this.files[0],inp=this;if(!f)return;
+  var rd=new FileReader();
+  rd.onload=function(){
+    inp.value="";
+    var d;try{d=JSON.parse(rd.result)}catch(e){toast("That file is not a backup");return}
+    if(!d||d.app!=="eyepatch"||typeof d.done!=="object"||typeof d.sess!=="object"){toast("That file is not an eye patch backup");return}
+    var when=new Date(d.saved||0);
+    if(!confirm("Replace everything on this phone with the backup from "+when.toLocaleString()+"?"))return;
+    done=d.done||{};sess=d.sess||{};save();render();toast("Backup restored");
+  };
+  rd.readAsText(f);
+};
 var rb=document.getElementById("reset"),armed=false;
 rb.onclick=function(){if(!armed){armed=true;rb.textContent="Tap again to clear everything";setTimeout(function(){armed=false;rb.textContent="Reset all ticks and times"},3000);return}armed=false;rb.textContent="Reset all ticks and times";done={};sess={};save();render()};
 setInterval(updateLive,1000);
